@@ -1,0 +1,79 @@
+app.post('/create-order-channel', async (req, res) => {
+  const secret = req.headers['x-secret'];
+  if (secret !== WEBHOOK_SECRET) return res.status(401).json({ error: 'Unauthorized' });
+
+  const { discordId, orderId, orderDetails = '' } = req.body;
+
+  if (!discordId || !orderId) {
+    return res.status(400).json({ error: 'discordId e orderId obbligatori' });
+  }
+
+  try {
+    const guild = client.guilds.cache.get(GUILD_ID);
+    if (!guild) return res.status(404).json({ error: 'Server non trovato' });
+
+    const member = await guild.members.fetch(discordId).catch(() => null);
+    if (!member) return res.status(404).json({ error: 'Utente non nel server Discord' });
+
+    const category = guild.channels.cache.get(CATEGORY_ID);
+    if (!category || category.type !== ChannelType.GuildCategory) {
+      return res.status(404).json({ error: 'Categoria Ordini non trovata' });
+    }
+
+    const channelName = `ordine-${orderId}`;
+
+    const channel = await guild.channels.create({
+      name: channelName,
+      type: ChannelType.GuildText,
+      parent: category,
+      permissionOverwrites: [
+        { id: guild.id, deny: [PermissionsBitField.Flags.ViewChannel] },
+        { id: discordId, allow: [PermissionsBitField.Flags.ViewChannel, PermissionsBitField.Flags.SendMessages, PermissionsBitField.Flags.ReadMessageHistory] },
+        { id: STAFF_ROLE_ID, allow: [PermissionsBitField.Flags.ViewChannel, PermissionsBitField.Flags.SendMessages, PermissionsBitField.Flags.ReadMessageHistory] },
+      ],
+    });
+
+    const embed = {
+      color: 0x00ff00,
+      title: `📦 Nuovo Ordine #${orderId}`,
+      description: `Ciao ${member.user.username}!\n\nIl tuo ordine è stato ricevuto.\n**Dettagli:** ${orderDetails || 'Nessun dettaglio extra'}`,
+      timestamp: new Date(),
+    };
+
+    await channel.send({ content: `${member.user}`, embeds: [embed] });
+
+    res.json({
+      success: true,
+      channelId: channel.id,
+      link: `https://discord.com/channels/${GUILD_ID}/${channel.id}`
+    });
+
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Errore interno del bot' });
+  }
+});
+
+// Avvia bot + server
+client.login(TOKEN).then(() => {
+  const PORT = process.env.PORT || 3000;
+  app.listen(PORT, () => console.log(`🚀 Webhook attivo su http://localhost:${PORT}/create-order-channel`));
+});
+3. Come far partire il bot
+Bashnode index.js
+(Oppure mettilo su Railway, Render, Replit, VPS… è gratis su Railway).
+4. Chiamata dal tuo sito (esempio)
+Quando crei l’ordine nel tuo backend:
+JavaScript// Esempio con fetch (Node.js, PHP, Python, Laravel, tutto va bene)
+await fetch('https://tuo-bot-url.com/create-order-channel', {
+  method: 'POST',
+  headers: {
+    'Content-Type': 'application/json',
+    'x-secret': 'una-password-lunga-e-sicura-che-vuoi-tu'   // stessa del .env
+  },
+  body: JSON.stringify({
+    discordId: "123456789012345678",   // ID Discord dell’utente loggato
+    orderId: "ORD-98765",
+    orderDetails: "2x T-shirt + 1x Hoodie - Totale 49.99€"
+  })
+});
